@@ -370,6 +370,49 @@ function handleDeleteTournament(req, res, id) {
   send(res, 200, { ok: true });
 }
 
+// Admin-only roster export for check-in: everyone registered for an event,
+// with the private contact/parent info that the public roster never shows.
+function csvCell(v) {
+  let s = v == null ? '' : String(v);
+  // Stop spreadsheet apps from treating player-typed text as a formula.
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function handleRosterCsv(req, res, tournamentId) {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const t = db.prepare('SELECT id, name FROM tournaments WHERE id = ?').get(tournamentId);
+  if (!t) return send(res, 404, { error: 'Tournament not found' });
+  const rows = db
+    .prepare(
+      `SELECT r.created_at, u.name, u.email, p.phone, p.contact_email, p.parent_phone,
+              p.parent_email, p.position, p.grad_year, p.high_school, p.city, p.state,
+              p.height, p.weight
+       FROM registrations r
+       JOIN users u ON u.id = r.user_id
+       LEFT JOIN player_profiles p ON p.user_id = u.id
+       WHERE r.tournament_id = ? AND r.status != 'cancelled'
+       ORDER BY r.created_at ASC`
+    )
+    .all(tournamentId);
+  const header = ['Registered At (UTC)', 'Name', 'Account Email', 'Phone', 'Contact Email',
+    'Parent Phone', 'Parent Email', 'Position', 'Grad Year', 'High School', 'City', 'State',
+    'Height', 'Weight'];
+  const lines = [header.map(csvCell).join(',')].concat(
+    rows.map((r) => [r.created_at, r.name, r.email, r.phone, r.contact_email, r.parent_phone,
+      r.parent_email, r.position, r.grad_year, r.high_school, r.city, r.state, r.height,
+      r.weight].map(csvCell).join(','))
+  );
+  const filename = (t.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'event') + '-roster.csv';
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Cache-Control': 'no-store',
+  });
+  res.end('\uFEFF' + lines.join('\r\n') + '\r\n');
+}
+
 function handleRegister(req, res, tournamentId) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -589,6 +632,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[1] === 'tournaments' && parts.length === 3 && req.method === 'GET') return handleGetTournament(req, res, parts[2]);
       if (parts[1] === 'tournaments' && parts.length === 3 && req.method === 'PATCH') return await handlePatchTournament(req, res, parts[2]);
       if (parts[1] === 'tournaments' && parts.length === 3 && req.method === 'DELETE') return handleDeleteTournament(req, res, parts[2]);
+      if (parts[1] === 'tournaments' && parts[3] === 'roster.csv' && req.method === 'GET') return handleRosterCsv(req, res, parts[2]);
       if (parts[1] === 'tournaments' && parts[3] === 'register' && req.method === 'POST') return handleRegister(req, res, parts[2]);
       if (parts[1] === 'tournaments' && parts[3] === 'register' && req.method === 'DELETE') return handleCancelRegistration(req, res, parts[2]);
 

@@ -811,11 +811,32 @@
             ${currentUserData ? `<button class="primary" id="registerBtn">${alreadyRegistered ? 'Cancel Registration' : 'Register'}</button>` : '<span class="subtle">Sign in to register</span>'}
           </div>
           <span class="error" id="registerErrorMsg"></span>
+          ${currentUserData && currentUserData.role === 'admin' ? '<div style="margin-top: 10px;"><button class="secondary" id="rosterCsvBtn">Download roster (CSV)</button> <span class="subtle">Admins only &middot; includes phone and parent contacts</span></div>' : ''}
           ${t.roster.length
             ? '<ul class="roster-list">' + t.roster.map((r) => '<li>' + escapeHtml(r.name) + '</li>').join('') + '</ul>'
             : '<p class="empty">No one registered yet — be the first.</p>'}
         </div>
       `;
+      if ($('#rosterCsvBtn')) {
+        $('#rosterCsvBtn').onclick = async () => {
+          try {
+            const r = await fetch('/api/tournaments/' + id + '/roster.csv', {
+              headers: token ? { Authorization: 'Bearer ' + token } : {},
+            });
+            if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Download failed');
+            const blob = await r.blob();
+            const match = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = match ? match[1] : 'roster.csv';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+          } catch (err) {
+            $('#registerErrorMsg').textContent = err.message;
+          }
+        };
+      }
       if (t.payment_link) {
         $('#payBtn').onclick = () => window.open(t.payment_link, '_blank', 'noopener');
       }
