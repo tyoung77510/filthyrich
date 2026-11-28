@@ -545,6 +545,7 @@
         <div><label>Start Date</label><input name="start_date" type="date" required /></div>
         <div><label>End Date</label><input name="end_date" type="date" /></div>
         <div><label>Registration Deadline</label><input name="registration_deadline" type="date" /></div>
+        <div style="grid-column: 1 / -1;"><label>Payment Link (optional)</label><input name="payment_link" type="url" placeholder="https://buy.stripe.com/... or Venmo/PayPal/Cash App link" /></div>
         <div style="grid-column: 1 / -1;"><label>Description</label><textarea name="description"></textarea></div>
         <div style="grid-column: 1 / -1;">
           <button class="primary" type="submit">Create Tournament</button>
@@ -775,10 +776,16 @@
             <span class="pill">${fmtDate(t.start_date)}${t.end_date ? ' – ' + fmtDate(t.end_date) : ''}</span>
           </div>
           <div class="meta">${t.location ? escapeHtml(t.location) : 'Location TBA'}${t.registration_deadline ? ' &middot; Register by ' + fmtDate(t.registration_deadline) : ''}</div>
-          ${t.description ? '<p>' + escapeHtml(t.description) + '</p>' : ''}
-          <button class="secondary" data-id="${t.id}">View & Register</button>
+          ${t.description ? '<p style="white-space: pre-line;">' + escapeHtml(t.description) + '</p>' : ''}
+          <div class="row" style="gap: 8px; flex-wrap: wrap;">
+            <button class="secondary" data-id="${t.id}">View & Register</button>
+            ${t.payment_link ? '<button class="primary" data-pay>Pay Now</button>' : ''}
+          </div>
         `;
-        card.querySelector('button').onclick = () => openTournament(t.id);
+        card.querySelector('[data-id]').onclick = () => openTournament(t.id);
+        if (t.payment_link) {
+          card.querySelector('[data-pay]').onclick = () => window.open(t.payment_link, '_blank', 'noopener');
+        }
         list.appendChild(card);
       });
     } catch (err) {
@@ -796,7 +803,8 @@
       detail.innerHTML = `
         <h1>${escapeHtml(t.name)}</h1>
         <p class="subtle">${t.location ? escapeHtml(t.location) : 'Location TBA'} &middot; ${fmtDate(t.start_date)}${t.end_date ? ' – ' + fmtDate(t.end_date) : ''}</p>
-        ${t.description ? '<div class="card">' + escapeHtml(t.description) + '</div>' : ''}
+        ${t.description ? '<div class="card" style="white-space: pre-line;">' + escapeHtml(t.description) + '</div>' : ''}
+        ${t.payment_link ? `<div class="card"><div class="row between"><h3>Payment</h3><button class="primary" id="payBtn">Pay Now</button></div><p class="subtle">Opens the club's secure payment page in a new tab. Register below too so you're on the roster.</p></div>` : ''}
         <div class="card">
           <div class="row between">
             <h3>Roster (${t.roster.length})</h3>
@@ -808,6 +816,9 @@
             : '<p class="empty">No one registered yet — be the first.</p>'}
         </div>
       `;
+      if (t.payment_link) {
+        $('#payBtn').onclick = () => window.open(t.payment_link, '_blank', 'noopener');
+      }
       if (currentUserData) {
         $('#registerBtn').onclick = async () => {
           try {

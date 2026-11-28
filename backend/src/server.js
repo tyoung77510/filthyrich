@@ -18,6 +18,7 @@ ensureColumn('player_profiles', 'phone', 'phone TEXT');
 ensureColumn('player_profiles', 'contact_email', 'contact_email TEXT');
 ensureColumn('player_profiles', 'parent_phone', 'parent_phone TEXT');
 ensureColumn('player_profiles', 'parent_email', 'parent_email TEXT');
+ensureColumn('tournaments', 'payment_link', 'payment_link TEXT');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -296,15 +297,18 @@ async function handleCreateTournament(req, res) {
   const admin = requireAdmin(req, res);
   if (!admin) return;
   const body = await readBody(req);
-  const { name, location, start_date, end_date, registration_deadline, description } = body;
+  const { name, location, start_date, end_date, registration_deadline, description, payment_link } = body;
   if (!name || !start_date) return send(res, 400, { error: 'name and start_date are required' });
+  if (payment_link && !isValidHttpsUrl(payment_link)) {
+    return send(res, 400, { error: 'payment_link must be a valid https:// URL' });
+  }
 
   const info = db
     .prepare(
-      `INSERT INTO tournaments (name, location, start_date, end_date, registration_deadline, description)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO tournaments (name, location, start_date, end_date, registration_deadline, description, payment_link)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(name, location || null, start_date, end_date || null, registration_deadline || null, description || null);
+    .run(name, location || null, start_date, end_date || null, registration_deadline || null, description || null, payment_link || null);
   const row = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(info.lastInsertRowid);
   send(res, 201, row);
 }
@@ -316,9 +320,12 @@ async function handlePatchTournament(req, res, id) {
   if (!existing) return send(res, 404, { error: 'Tournament not found' });
 
   const body = await readBody(req);
-  const fields = ['name', 'location', 'start_date', 'end_date', 'registration_deadline', 'description'];
+  const fields = ['name', 'location', 'start_date', 'end_date', 'registration_deadline', 'description', 'payment_link'];
   const updates = fields.filter((f) => f in body);
   if (updates.length === 0) return send(res, 400, { error: 'No recognized fields provided' });
+  if ('payment_link' in body && body.payment_link && !isValidHttpsUrl(body.payment_link)) {
+    return send(res, 400, { error: 'payment_link must be a valid https:// URL' });
+  }
 
   const setClause = updates.map((f) => `${f} = ?`).join(', ');
   const values = updates.map((f) => body[f]);
