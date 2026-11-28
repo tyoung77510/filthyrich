@@ -60,6 +60,12 @@ Club" and the black/gold palette above are confirmed, not a guess.
   video) or admin role (tournament create/edit/delete). Keep this pattern for new routes.
 - **Schema changes go through `ensureColumn()`** in `db.js`, not by editing `CREATE TABLE` — an
   existing local DB won't pick up a new column otherwise. New columns must be nullable/defaulted.
+- **Admin allowlist (`ADMIN_EMAILS`)**: when the `ADMIN_EMAILS` env var is set (comma-separated,
+  configured on Railway, never committed since this repo is public), only those emails can be
+  admin. They get admin on signup and on every boot, any other admin is demoted to player, and
+  `requireAdmin` re-checks the list. Signup rejects case-variant duplicates of an existing email.
+  There's no email verification yet, so allowlisted people should create their accounts promptly.
+  The first-account bootstrap below only applies when `ADMIN_EMAILS` is unset.
 - **The first account ever created becomes admin automatically** (`handleSignup` checks
   `COUNT(*) FROM users` before insert). Every signup after that is a regular player. This means
   on a fresh install, whoever signs up first owns the admin account — don't leave a production

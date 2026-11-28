@@ -20,6 +20,26 @@ ensureColumn('player_profiles', 'parent_phone', 'parent_phone TEXT');
 ensureColumn('player_profiles', 'parent_email', 'parent_email TEXT');
 ensureColumn('tournaments', 'payment_link', 'payment_link TEXT');
 
+// Admin allowlist. When ADMIN_EMAILS is set (comma-separated, set in the host's
+// environment, not in this public repo), ONLY those emails can be admin: they
+// get admin on signup and on every boot, and any other admin is demoted. The
+// first-signup bootstrap below is only used when ADMIN_EMAILS is unset.
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAllowedAdmin(email) {
+  return ADMIN_EMAILS.includes(String(email || '').toLowerCase());
+}
+
+if (ADMIN_EMAILS.length) {
+  for (const u of db.prepare('SELECT id, email, role FROM users').all()) {
+    const want = isAllowedAdmin(u.email) ? 'admin' : 'player';
+    if (u.role !== want) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(want, u.id);
+  }
+}
+
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const VALID_VIDEO_TYPES = new Set(['highlight', 'game_film']);
@@ -78,7 +98,7 @@ function requireAuth(req, res) {
 function requireAdmin(req, res) {
   const user = requireAuth(req, res);
   if (!user) return null;
-  if (user.role !== 'admin') {
+  if (user.role !== 'admin' || (ADMIN_EMAILS.length && !isAllowedAdmin(user.email))) {
     send(res, 403, { error: 'Admin access required' });
     return null;
   }
@@ -162,14 +182,21 @@ async function handleSignup(req, res) {
   if (String(password).length < 8) {
     return send(res, 400, { error: 'Password must be at least 8 characters' });
   }
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  // Case-insensitive, so nobody can register "Coach@x.com" alongside "coach@x.com"
+  // (that would also let a look-alike match the admin allowlist).
+  const existing = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(email);
   if (existing) return send(res, 409, { error: 'An account with that email already exists' });
 
   // Bootstrap: the very first account created on a fresh install becomes admin,
   // so there's a way in without touching the database by hand. Every signup
   // after that is a regular player.
-  const { count } = db.prepare('SELECT COUNT(*) AS count FROM users').get();
-  const role = count === 0 ? 'admin' : 'player';
+  let role;
+  if (ADMIN_EMAILS.length) {
+    role = isAllowedAdmin(email) ? 'admin' : 'player';
+  } else {
+    const { count } = db.prepare('SELECT COUNT(*) AS count FROM users').get();
+    role = count === 0 ? 'admin' : 'player';
+  }
 
   const { hash, salt } = hashPassword(password);
   const info = db
